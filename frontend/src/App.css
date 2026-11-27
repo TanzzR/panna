@@ -63,6 +63,29 @@ select {
   border-bottom: 1px solid rgba(24, 61, 51, 0.12);
 }
 
+.navbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.language-select {
+  min-height: 38px;
+  padding: 6px 30px 6px 10px;
+  border: 1px solid rgba(24, 61, 51, 0.24);
+  border-radius: 7px;
+  background: var(--panna-paper);
+  color: var(--panna-green);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.language-select:focus-visible {
+  outline: 3px solid #d1b76f;
+  outline-offset: 3px;
+}
+
 .logo {
   color: var(--panna-green);
   font-family: Georgia, "Times New Roman", serif;
@@ -357,10 +380,97 @@ select {
   line-height: 1.6;
 }
 
+.language-overlay {
+  position: fixed;
+  z-index: 5;
+  inset: 0;
+  display: grid;
+  padding: 20px;
+  place-items: center;
+  background: rgba(18, 38, 31, 0.54);
+}
+
+.language-dialog {
+  width: min(460px, 100%);
+  padding: 32px;
+  border: 1px solid rgba(24, 61, 51, 0.16);
+  border-radius: 16px;
+  background: var(--panna-paper);
+  box-shadow: 0 24px 70px rgba(11, 30, 23, 0.28);
+  text-align: center;
+}
+
+.language-dialog h2 {
+  margin: 0;
+  color: var(--panna-green);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 25px;
+  line-height: 1.35;
+}
+
+.language-dialog p {
+  margin: 12px 0 24px;
+  color: var(--panna-muted);
+  line-height: 1.6;
+}
+
+.language-choices {
+  display: flex;
+  gap: 12px;
+}
+
+.language-choices button {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 16px;
+  border: 1px solid var(--panna-green);
+  border-radius: 8px;
+  background: var(--panna-green);
+  color: #fffef8;
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.language-choices button:last-child {
+  background: var(--panna-paper);
+  color: var(--panna-green);
+}
+
+.language-choices button:focus-visible {
+  outline: 3px solid #d1b76f;
+  outline-offset: 3px;
+}
+
+.app[lang="hi"] {
+  font-family: system-ui, "Noto Sans Devanagari", "Nirmala UI", sans-serif;
+}
+
+.app[lang="hi"] .hero h1,
+.app[lang="hi"] .description,
+.app[lang="hi"] .upload-card h2,
+.app[lang="hi"] .upload-icon,
+.app[lang="hi"] .language-dialog h2 {
+  font-family: system-ui, "Noto Sans Devanagari", "Nirmala UI", sans-serif;
+}
+
+.app[lang="hi"] .hero h1 {
+  letter-spacing: 0;
+  line-height: 1.25;
+}
+
+.app[lang="hi"] .hero h1 span {
+  font-style: normal;
+}
+
 @media (max-width: 720px) {
   .navbar {
     width: calc(100% - 40px);
     height: 72px;
+  }
+
+  .navbar-actions {
+    gap: 10px;
   }
 
   .logo {
@@ -368,9 +478,17 @@ select {
   }
 
   .tagline {
-    max-width: 150px;
+    max-width: 138px;
     text-align: right;
     font-size: 10px;
+    line-height: 1.4;
+  }
+
+  .language-select {
+    min-height: 36px;
+    padding-right: 24px;
+    padding-left: 8px;
+    font-size: 12px;
   }
 
   .hero {
@@ -428,7 +546,7 @@ select {
   }
 
   .tagline {
-    max-width: 112px;
+    max-width: 90px;
   }
 
   .hero {
@@ -446,11 +564,31 @@ select {
   .upload-card {
     border-radius: 14px;
   }
+
+  .language-dialog {
+    padding: 26px 20px;
+  }
+
+  .language-dialog h2 {
+    font-size: 22px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .upload-card,
   .upload-card button {
     transition: none;
+  }
+
+  .upload-card:hover {
+    box-shadow:
+      0 24px 60px rgba(24, 61, 51, 0.10),
+      0 3px 10px rgba(24, 61, 51, 0.05);
+    transform: none;
+  }
+
+  .upload-card button:hover {
+    box-shadow: 0 8px 18px rgba(24, 61, 51, 0.16);
+    transform: none;
   }
 }
