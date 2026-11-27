@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from clause_analysis import analyze_extraction
 
@@ -383,6 +384,96 @@ class ClauseAnalysisTests(unittest.TestCase):
             with self.subTest(extraction=extraction):
                 with self.assertRaises(ValueError):
                     analyze_extraction(extraction)
+
+    def test_hindi_localizes_explanations_and_missing_information(self):
+        source_text = "The Borrower shall pay the fee."
+        extraction = pdf(source_text)
+        english = analyze_extraction(extraction)
+        hindi = analyze_extraction(extraction, language="hi")
+
+        english_finding = self.find_category(english, "payment_obligation")[0]
+        hindi_finding = self.find_category(hindi, "payment_obligation")[0]
+        self.assertEqual(hindi_finding["source_text"], source_text)
+        self.assertEqual(
+            hindi_finding["source_text"],
+            english_finding["source_text"],
+        )
+        self.assertEqual(
+            hindi_finding["missing_information"],
+            ["राशि या गणना का आधार", "देय तिथि या समय की शर्त"],
+        )
+        self.assertEqual(
+            hindi_finding["explanation"],
+            "मिलान किए गए पाठ में भुगतान का दायित्व स्पष्ट रूप से बताया गया है। "
+            "मिलान किया गया पाठ इन बातों को निर्दिष्ट नहीं करता: "
+            "राशि या गणना का आधार, देय तिथि या समय की शर्त।",
+        )
+        self.assertEqual(len(hindi["counter_questions"]), 2)
+        self.assertEqual(
+            hindi["counter_questions"][0],
+            "उद्धृत पाठ में बताए गए भुगतान दायित्व के बारे में "
+            "राशि या गणना का आधार, देय तिथि या समय की शर्त की जानकारी क्या है?",
+        )
+        self.assertTrue(all(any("\u0900" <= char <= "\u097f" for char in question)
+                            for question in hindi["counter_questions"]))
+
+    def test_hindi_localizes_each_category_without_changing_source_text(self):
+        clauses = {
+            "payment_obligation": "The Borrower shall pay $500 within 30 days after receipt.",
+            "deadline": "The Supplier must deliver within 10 days after receipt.",
+            "penalty": "Late payment incurs a 2% fee.",
+            "termination_renewal": (
+                "Either party may terminate this agreement for breach "
+                "after 30 days' notice."
+            ),
+            "collateral_security": (
+                "The Borrower grants a security interest in equipment "
+                "to secure the loan."
+            ),
+        }
+        for category, expected_source_text in clauses.items():
+            with self.subTest(category=category):
+                extraction = pdf(expected_source_text)
+                english = analyze_extraction(extraction)
+                hindi = analyze_extraction(extraction, language="hi")
+                english_finding = self.find_category(english, category)[0]
+                hindi_finding = self.find_category(hindi, category)[0]
+                self.assertEqual(hindi_finding["source_text"], expected_source_text)
+                self.assertEqual(
+                    hindi_finding["source_text"],
+                    english_finding["source_text"],
+                )
+                self.assertTrue(
+                    any("\u0900" <= char <= "\u097f"
+                        for char in hindi_finding["explanation"])
+                )
+
+    def test_analyzer_rejects_unsupported_explanation_language(self):
+        with self.assertRaises(ValueError):
+            analyze_extraction(pdf("A provision."), language="fr")
+
+    def test_hindi_missing_information_falls_back_for_unmapped_values(self):
+        def finding_with_unmapped_missing_information(category, text):
+            if category == "payment_obligation" and text == "A clause.":
+                return "explicit", "English explanation", ["future missing value"]
+            return None
+
+        with patch(
+            "clause_analysis._finding_for",
+            side_effect=finding_with_unmapped_missing_information,
+        ):
+            result = analyze_extraction(pdf("A clause."), language="hi")
+
+        finding = self.find_category(result, "payment_obligation")[0]
+        self.assertEqual(
+            finding["missing_information"],
+            ["अन्य जानकारी: future missing value"],
+        )
+        self.assertIn(
+            "अन्य जानकारी: future missing value",
+            finding["explanation"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

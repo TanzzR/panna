@@ -2,6 +2,7 @@ import './App.css'
 import { useEffect, useRef, useState } from 'react'
 
 const LANGUAGE_STORAGE_KEY = 'panna-language'
+const EXPLANATION_LANGUAGE_STORAGE_KEY = 'panna-explanation-language'
 
 const translations = {
   en: {
@@ -25,10 +26,45 @@ const translations = {
     fileTooLarge: 'This file is over 10 MB. Please choose a smaller document.',
     fileHelp: 'Select one PDF or DOCX file no larger than 10 MB.',
     fileFormats: 'PDF or DOCX · Your document stays yours',
-    extractDocument: 'Extract document text',
-    extracting: 'Extracting document text…',
+    analyzeDocument: 'Analyze clauses',
+    analyzingDocument: 'Analyzing clauses…',
     extractionComplete: 'Text extraction complete.',
     extractionResults: 'Extracted document text',
+    analysisComplete: 'Clause analysis complete.',
+    analysisResults: 'Rule-based clause findings',
+    findingsHeading: 'Findings',
+    counterQuestionsHeading: 'Questions to consider',
+    noFindings: 'No rule-based findings were detected in the extracted text.',
+    findingsUnavailable: 'Finding details are unavailable or malformed.',
+    someFindingsUnavailable: 'Some malformed finding data could not be displayed.',
+    counterQuestionsUnavailable:
+      'Counter-questions are unavailable or malformed.',
+    analysisDisclaimer:
+      'These automated indicators are not legal advice and may not identify every relevant clause.',
+    explanationLanguageLabel: 'Explanation language',
+    explanationLanguageHelp:
+      'Choose the language for finding explanations and counter-questions.',
+    explanationEnglish: 'English',
+    explanationHindi: 'Hindi',
+    explanationLabel: 'Explanation',
+    sourceTextLabel: 'Matched source text',
+    sourceLocatorLabel: 'Source location',
+    matchStatusLabel: 'Match status',
+    completenessLabel: 'Completeness',
+    explicitMatch: 'Explicit',
+    uncertainMatch: 'Uncertain',
+    complete: 'Complete',
+    incomplete: 'Incomplete',
+    categories: {
+      payment_obligation: 'Payment obligation',
+      deadline: 'Deadline',
+      penalty: 'Penalty',
+      termination_renewal: 'Termination / renewal',
+      collateral_security: 'Collateral / security',
+    },
+    pdfPage: 'PDF page {page}',
+    docxParagraph: 'DOCX paragraph block {block}',
+    docxTable: 'DOCX table block {block}, row {row}, cell {cell}',
     page: 'Page',
     emptyPage: 'No selectable text found on this page.',
     connectionError:
@@ -69,10 +105,44 @@ const translations = {
     fileTooLarge: 'यह फ़ाइल 10 MB से बड़ी है। कृपया छोटी फ़ाइल चुनें।',
     fileHelp: '10 MB से छोटी एक PDF या DOCX फ़ाइल चुनें।',
     fileFormats: 'PDF या DOCX · आपका दस्तावेज़ आपके पास ही रहता है',
-    extractDocument: 'दस्तावेज़ का पाठ निकालें',
-    extracting: 'दस्तावेज़ का पाठ निकाला जा रहा है…',
+    analyzeDocument: 'धाराओं के संकेत देखें',
+    analyzingDocument: 'धाराओं के संकेत देखे जा रहे हैं…',
     extractionComplete: 'दस्तावेज़ से पाठ निकालना पूरा हुआ।',
     extractionResults: 'दस्तावेज़ से निकाला गया पाठ',
+    analysisComplete: 'धारा विश्लेषण पूरा हुआ।',
+    analysisResults: 'नियम-आधारित धारा संकेत',
+    findingsHeading: 'मिले हुए संकेत',
+    counterQuestionsHeading: 'विचार के लिए प्रश्न',
+    noFindings: 'निकाले गए पाठ में कोई नियम-आधारित संकेत नहीं मिला।',
+    findingsUnavailable: 'धारा संकेत उपलब्ध नहीं हैं या उनका प्रारूप सही नहीं है।',
+    someFindingsUnavailable: 'कुछ गलत प्रारूप वाले संकेत नहीं दिखाए जा सके।',
+    counterQuestionsUnavailable: 'प्रश्न उपलब्ध नहीं हैं या उनका प्रारूप सही नहीं है।',
+    analysisDisclaimer:
+      'ये स्वचालित संकेत कानूनी सलाह नहीं हैं और हर प्रासंगिक धारा की पहचान नहीं कर सकते।',
+    explanationLanguageLabel: 'विवरण की भाषा',
+    explanationLanguageHelp:
+      'धारा संकेतों के विवरण और प्रश्नों की भाषा चुनें।',
+    explanationEnglish: 'अंग्रेज़ी',
+    explanationHindi: 'हिन्दी',
+    explanationLabel: 'विवरण',
+    sourceTextLabel: 'मिलान किया गया मूल पाठ',
+    sourceLocatorLabel: 'स्रोत स्थान',
+    matchStatusLabel: 'मिलान स्थिति',
+    completenessLabel: 'पूर्णता',
+    explicitMatch: 'स्पष्ट',
+    uncertainMatch: 'अनिश्चित',
+    complete: 'पूर्ण',
+    incomplete: 'अपूर्ण',
+    categories: {
+      payment_obligation: 'भुगतान दायित्व',
+      deadline: 'समय-सीमा',
+      penalty: 'दंड',
+      termination_renewal: 'समाप्ति / नवीनीकरण',
+      collateral_security: 'संपार्श्विक / सुरक्षा',
+    },
+    pdfPage: 'PDF पृष्ठ {page}',
+    docxParagraph: 'DOCX अनुच्छेद ब्लॉक {block}',
+    docxTable: 'DOCX तालिका ब्लॉक {block}, पंक्ति {row}, सेल {cell}',
     page: 'पृष्ठ',
     emptyPage: 'इस पृष्ठ पर चयन योग्य पाठ नहीं मिला।',
     connectionError:
@@ -102,6 +172,82 @@ const extractionErrorKeyByStatus = {
   500: 'serverError',
 }
 
+const findingCategories = [
+  'payment_obligation',
+  'deadline',
+  'penalty',
+  'termination_renewal',
+  'collateral_security',
+]
+
+function isValidSourceLocator(source) {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) {
+    return false
+  }
+
+  if (source.kind === 'pdf') {
+    return Number.isInteger(source.page) && source.page > 0
+  }
+
+  if (
+    source.kind !== 'docx' ||
+    !Number.isInteger(source.block_index) ||
+    source.block_index < 0
+  ) {
+    return false
+  }
+
+  if (source.block_type === 'paragraph') {
+    return true
+  }
+
+  return (
+    source.block_type === 'table' &&
+    Number.isInteger(source.row_index) &&
+    source.row_index >= 0 &&
+    Number.isInteger(source.cell_index) &&
+    source.cell_index >= 0
+  )
+}
+
+function isValidFinding(finding) {
+  return (
+    finding &&
+    typeof finding === 'object' &&
+    !Array.isArray(finding) &&
+    findingCategories.includes(finding.category) &&
+    typeof finding.source_text === 'string' &&
+    finding.source_text.trim().length > 0 &&
+    isValidSourceLocator(finding.source) &&
+    typeof finding.explanation === 'string' &&
+    finding.explanation.trim().length > 0 &&
+    (finding.match_status === 'explicit' ||
+      finding.match_status === 'uncertain') &&
+    (finding.completeness === 'complete' ||
+      finding.completeness === 'incomplete') &&
+    Array.isArray(finding.missing_information) &&
+    finding.missing_information.every((item) => typeof item === 'string')
+  )
+}
+
+function getSourceLocatorLabel(source, t) {
+  if (source.kind === 'pdf') {
+    return t.pdfPage.replace('{page}', String(source.page))
+  }
+
+  if (source.block_type === 'paragraph') {
+    return t.docxParagraph.replace(
+      '{block}',
+      String(source.block_index + 1),
+    )
+  }
+
+  return t.docxTable
+    .replace('{block}', String(source.block_index + 1))
+    .replace('{row}', String(source.row_index + 1))
+    .replace('{cell}', String(source.cell_index + 1))
+}
+
 function App() {
   const fileInputRef = useRef(null)
   const firstLanguageButtonRef = useRef(null)
@@ -118,8 +264,29 @@ function App() {
       ? savedLanguage
       : null
   })
+  const [explanationLanguage, setExplanationLanguage] = useState(() => {
+    const savedLanguage = window.localStorage.getItem(
+      EXPLANATION_LANGUAGE_STORAGE_KEY,
+    )
+    return savedLanguage === 'en' || savedLanguage === 'hi'
+      ? savedLanguage
+      : 'en'
+  })
 
   const t = translations[language || 'en']
+  const rawFindings = extractionResult?.findings
+  const findings = Array.isArray(rawFindings)
+    ? rawFindings.filter(isValidFinding)
+    : []
+  const hasMalformedFindings =
+    Array.isArray(rawFindings) && findings.length !== rawFindings.length
+  const rawCounterQuestions = extractionResult?.counter_questions
+  const counterQuestionsAreValid =
+    Array.isArray(rawCounterQuestions) &&
+    rawCounterQuestions.length === 2 &&
+    rawCounterQuestions.every(
+      (question) => typeof question === 'string' && question.trim().length > 0,
+    )
 
   useEffect(() => {
     document.documentElement.lang = language || 'en'
@@ -134,6 +301,13 @@ function App() {
       uploadButtonRef.current?.focus()
     }
   }, [language])
+
+  useEffect(() => {
+    window.localStorage.setItem(
+      EXPLANATION_LANGUAGE_STORAGE_KEY,
+      explanationLanguage,
+    )
+  }, [explanationLanguage])
 
   const selectLanguage = (nextLanguage, fromDialog = false) => {
     window.localStorage.setItem(LANGUAGE_STORAGE_KEY, nextLanguage)
@@ -223,7 +397,7 @@ function App() {
     }
   }
 
-  const handleExtract = async () => {
+  const handleAnalyze = async () => {
     if (!selectedFile || isExtracting) {
       return
     }
@@ -235,9 +409,10 @@ function App() {
 
     const formData = new FormData()
     formData.append('file', selectedFile)
+    formData.append('explanation_language', explanationLanguage)
 
     try {
-      const response = await fetch('/documents/extract', {
+      const response = await fetch('/documents/analyze', {
         method: 'POST',
         body: formData,
       })
@@ -307,6 +482,25 @@ function App() {
           <div className="upload-icon">↑</div>
           <h2>{t.uploadHeading}</h2>
           <p>{t.uploadInstructions}</p>
+          <div className="explanation-language-control">
+            <label htmlFor="explanation-language">
+              {t.explanationLanguageLabel}
+            </label>
+            <select
+              id="explanation-language"
+              className="language-select"
+              value={explanationLanguage}
+              onChange={(event) => setExplanationLanguage(event.target.value)}
+              aria-describedby="explanation-language-help"
+              disabled={isExtracting}
+            >
+              <option value="en">{t.explanationEnglish}</option>
+              <option value="hi">{t.explanationHindi}</option>
+            </select>
+            <small id="explanation-language-help">
+              {t.explanationLanguageHelp}
+            </small>
+          </div>
           <input
             ref={fileInputRef}
             id="document-upload"
@@ -368,16 +562,16 @@ function App() {
             <button
               type="button"
               className="extract-button"
-              onClick={handleExtract}
+              onClick={handleAnalyze}
               disabled={isExtracting}
             >
-              {t.extractDocument}
+              {t.analyzeDocument}
             </button>
           )}
 
           {isExtracting && (
             <p className="extraction-status" role="status" aria-live="polite">
-              {t.extracting}
+              {t.analyzingDocument}
             </p>
           )}
 
@@ -387,6 +581,114 @@ function App() {
             </p>
           )}
         </div>
+
+        {extractionResult && (
+          <section
+            className="extraction-results analysis-results"
+            aria-labelledby="analysis-results-heading"
+          >
+            <h2 id="analysis-results-heading">{t.analysisResults}</h2>
+            <p className="analysis-disclaimer" role="note">
+              {t.analysisDisclaimer}
+            </p>
+            <section
+              className="analysis-group"
+              aria-labelledby="findings-heading"
+            >
+              <h3 id="findings-heading">{t.findingsHeading}</h3>
+              {!Array.isArray(rawFindings) ? (
+                <p className="analysis-fallback" role="status">
+                  {t.findingsUnavailable}
+                </p>
+              ) : rawFindings.length === 0 ? (
+                <p className="analysis-fallback" role="status">
+                  {t.noFindings}
+                </p>
+              ) : (
+                <>
+                  {findings.length > 0 && (
+                    <div className="findings-list">
+                      {findings.map((finding, index) => (
+                        <article className="finding-card" key={index}>
+                          <div className="finding-title-row">
+                            <h4>{t.categories[finding.category]}</h4>
+                            <div className="finding-badges">
+                              <span className="finding-badge">
+                                {t.matchStatusLabel}:{' '}
+                                {finding.match_status === 'explicit'
+                                  ? t.explicitMatch
+                                  : t.uncertainMatch}
+                              </span>
+                              <span
+                                className={`finding-badge finding-completeness-${finding.completeness}`}
+                              >
+                                {t.completenessLabel}:{' '}
+                                {finding.completeness === 'complete'
+                                  ? t.complete
+                                  : t.incomplete}
+                              </span>
+                            </div>
+                          </div>
+                          <p className="finding-detail">
+                            <strong>{t.explanationLabel}:</strong>{' '}
+                            <span lang={explanationLanguage}>
+                              {finding.explanation}
+                            </span>
+                          </p>
+                          <p className="finding-field-label">
+                            <strong>{t.sourceTextLabel}:</strong>
+                          </p>
+                          <blockquote className="finding-source-text">
+                            {finding.source_text}
+                          </blockquote>
+                          <p className="finding-detail finding-locator">
+                            <strong>{t.sourceLocatorLabel}:</strong>{' '}
+                            {getSourceLocatorLabel(finding.source, t)}
+                          </p>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                  {findings.length === 0 && (
+                    <p className="analysis-fallback" role="status">
+                      {t.findingsUnavailable}
+                    </p>
+                  )}
+                  {hasMalformedFindings && findings.length > 0 && (
+                    <p className="analysis-fallback" role="status">
+                      {t.someFindingsUnavailable}
+                    </p>
+                  )}
+                </>
+              )}
+            </section>
+            <section
+              className="analysis-group"
+              aria-labelledby="counter-questions-heading"
+            >
+              <h3 id="counter-questions-heading">
+                {t.counterQuestionsHeading}
+              </h3>
+              {counterQuestionsAreValid ? (
+                <ol
+                  className="counter-questions"
+                  lang={explanationLanguage}
+                >
+                  {rawCounterQuestions.map((question, index) => (
+                    <li key={index}>{question}</li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="analysis-fallback" role="status">
+                  {t.counterQuestionsUnavailable}
+                </p>
+              )}
+            </section>
+            <p className="extraction-status" role="status" aria-live="polite">
+              {t.analysisComplete}
+            </p>
+          </section>
+        )}
 
         {extractionResult && (
           <section

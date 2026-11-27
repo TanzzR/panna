@@ -7,9 +7,14 @@ from docx.oxml.table import CT_Tbl
 from docx.oxml.text.paragraph import CT_P
 from docx.table import Table
 from docx.text.paragraph import Paragraph
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from pypdf import PdfReader
 from starlette.responses import JSONResponse
+
+if __package__:
+    from .clause_analysis import analyze_extraction
+else:
+    from clause_analysis import analyze_extraction
 
 MAX_FILE_SIZE = 10 * 1024 * 1024
 MAX_MULTIPART_OVERHEAD = 64 * 1024
@@ -359,8 +364,7 @@ def extract_docx(contents: bytes, filename: str) -> dict:
     }
 
 
-@app.post("/documents/extract")
-async def extract_document(file: UploadFile = File(...)):
+async def _extract_uploaded_document(file: UploadFile) -> dict:
     contents = await file.read(MAX_FILE_SIZE + 1)
 
     if not contents:
@@ -374,3 +378,24 @@ async def extract_document(file: UploadFile = File(...)):
     if document_type == "pdf":
         return extract_pdf(contents, filename)
     return extract_docx(contents, filename)
+
+
+@app.post("/documents/extract")
+async def extract_document(file: UploadFile = File(...)):
+    return await _extract_uploaded_document(file)
+
+
+@app.post("/documents/analyze")
+async def analyze_document(
+    file: UploadFile = File(...),
+    explanation_language: str = Form("en"),
+):
+    if explanation_language not in ("en", "hi"):
+        raise HTTPException(
+            status_code=400,
+            detail="explanation_language must be 'en' or 'hi'.",
+        )
+
+    extraction = await _extract_uploaded_document(file)
+    analysis = analyze_extraction(extraction, language=explanation_language)
+    return {**extraction, **analysis}
