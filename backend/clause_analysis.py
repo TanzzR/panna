@@ -1,0 +1,437 @@
+"""Rule-based clause matches, not legal conclusions or legal advice.
+
+Matching is limited to individual PDF pages, DOCX paragraphs, and table cells;
+clauses spanning multiple source units are not joined.
+"""
+
+import re
+from typing import Any
+
+
+CATEGORIES = (
+    "payment_obligation",
+    "deadline",
+    "penalty",
+    "termination_renewal",
+    "collateral_security",
+)
+
+_PARTY = re.compile(
+    r"\b(?:borrower|lender|tenant|landlord|buyer|seller|customer|supplier|"
+    r"company|provider|client|employee|employer|party|parties|debtor|"
+    r"creditor|grantor|secured party|obligor)\b",
+    re.IGNORECASE,
+)
+_AMOUNT = re.compile(
+    r"(?:[$€£]\s?\d[\d,]*(?:\.\d+)?|\b\d+(?:\.\d+)?\s*%|"
+    r"\b(?:fixed|specified|agreed)\s+(?:amount|fee|rate)\b|"
+    r"\b(?:as set forth|as stated|specified) in the invoice\b)",
+    re.IGNORECASE,
+)
+_PERIOD = re.compile(
+    r"\b(?:within\s+\d+\s+(?:business\s+)?(?:days?|weeks?|months?|years?)|"
+    r"no later than|on or before|before the|by\s+"
+    r"(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|"
+    r"(?:January|February|March|April|May|June|July|August|September|"
+    r"October|November|December)\s+\d{1,2}(?:,\s*\d{4})?))\b",
+    re.IGNORECASE,
+)
+_TIMING = re.compile(
+    r"\b(?:within\s+\d+\s+(?:business\s+)?(?:days?|weeks?|months?|years?)|"
+    r"no later than|on or before|by\s+\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|"
+    r"by\s+(?:January|February|March|April|May|June|July|August|"
+    r"September|October|November|December)\s+\d{1,2}|"
+    r"upon receipt|on receipt|monthly|weekly|annually|each month|"
+    r"promptly|immediately|as soon as practicable)\b",
+    re.IGNORECASE,
+)
+_RELATIVE_START = re.compile(
+    r"\b(?:from|after|following|upon|on receipt of|receipt of|"
+    r"effective date|date of|execution of|delivery of|expiry of|"
+    r"expiration of)\b",
+    re.IGNORECASE,
+)
+def _has(pattern: str, text: str) -> bool:
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
+def _is_negated(text: str, terms: str) -> bool:
+    return (
+        _has(r"\b(?:shall|must|will|may|does|do|is|are)\s+not\s+" + terms, text)
+        or _has(r"\b(?:no|never|without|neither)\b.{0,35}\b" + terms, text)
+        or _has(r"\b" + terms + r"\b.{0,25}\b(?:is|are|was|were)\s+not\b", text)
+    )
+
+
+def _split_text(text: str) -> list[str]:
+    return [
+        part.strip()
+        for part in re.split(r"(?<=[.!?;])\s+|\r?\n+", text)
+        if part.strip()
+    ]
+
+
+def _source_units(extraction: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    document_type = extraction.get("file_type")
+    units = []
+
+    if document_type == "pdf":
+        pages = extraction.get("pages")
+        if not isinstance(pages, list):
+            raise ValueError("PDF extraction must contain a pages list.")
+        for page in pages:
+            if (
+                not isinstance(page, dict)
+                or isinstance(page.get("page"), bool)
+                or not isinstance(page.get("page"), int)
+                or page["page"] < 1
+                or not isinstance(page.get("text"), str)
+            ):
+                raise ValueError("PDF pages must contain a positive page number and text.")
+            units.append((page["text"], {"kind": "pdf", "page": page["page"]}))
+        return units
+
+    if document_type == "docx":
+        blocks = extraction.get("content")
+        if not isinstance(blocks, list):
+            raise ValueError("DOCX extraction must contain a content list.")
+        for block_index, block in enumerate(blocks):
+            if not isinstance(block, dict):
+                raise ValueError("DOCX content entries must be block dictionaries.")
+            block_type = block.get("type")
+            if block_type == "paragraph":
+                if not isinstance(block.get("text"), str):
+                    raise ValueError("DOCX paragraph blocks must contain text.")
+                locator = {
+                    "kind": "docx",
+                    "block_index": block_index,
+                    "block_type": "paragraph",
+                }
+                units.append((block["text"], locator))
+            elif block_type == "table":
+                rows = block.get("rows")
+                if not isinstance(rows, list):
+                    raise ValueError("DOCX table blocks must contain a rows list.")
+                for row_index, row in enumerate(rows):
+                    if not isinstance(row, list):
+                        raise ValueError("DOCX table rows must be lists of cell text.")
+                    for cell_index, cell_text in enumerate(row):
+                        if not isinstance(cell_text, str):
+                            raise ValueError("DOCX table cells must contain text.")
+                        locator = {
+                            "kind": "docx",
+                            "block_index": block_index,
+                            "block_type": "table",
+                            "row_index": row_index,
+                            "cell_index": cell_index,
+                        }
+                        units.append((cell_text, locator))
+            else:
+                raise ValueError("DOCX blocks must be paragraphs or tables.")
+        return units
+
+    raise ValueError("Extraction file_type must be 'pdf' or 'docx'.")
+
+
+def _missing_payment(text: str) -> list[str]:
+    missing = []
+    if not _PARTY.search(text):
+        missing.append("payer or obligated party")
+    if not _AMOUNT.search(text):
+        missing.append("amount or calculation basis")
+    if not _TIMING.search(text):
+        missing.append("due date or timing condition")
+    return missing
+
+
+def _missing_deadline(text: str) -> list[str]:
+    missing = []
+    if not _has(
+        r"\b(?:notify|deliver|submit|pay|remit|file|return|complete|perform|"
+        r"give|send|renew|terminate|exercise|respond|provide|vacate)\w*\b",
+        text,
+    ):
+        missing.append("required action")
+    if not _PERIOD.search(text):
+        missing.append("deadline date or period")
+    elif re.search(r"\bwithin\s+\d+\s+(?:business\s+)?(?:days?|weeks?|months?|years?)\b", text, re.I) and not _RELATIVE_START.search(text):
+        missing.append("event that starts the period")
+    return missing
+
+
+def _missing_penalty(text: str) -> list[str]:
+    missing = []
+    if not _AMOUNT.search(text):
+        missing.append("penalty amount or calculation basis")
+    if not _has(r"\b(?:late|overdue|default|breach|failure to)\b", text):
+        missing.append("triggering event")
+    return missing
+
+
+def _missing_termination(text: str) -> list[str]:
+    missing = []
+    if not _PARTY.search(text):
+        missing.append("party entitled or required to act")
+    if not _has(
+        r"\b(?:if|unless|upon|following|after|for cause|for convenience|"
+        r"breach|default|expiry|expiration|end of term|notice)\b",
+        text,
+    ):
+        missing.append("termination or renewal trigger")
+    if not _has(
+        r"\b(?:\d+\s+(?:days?|weeks?|months?|years?)|automatic(?:ally)?|"
+        r"renewal term|renew(?:s|ed|al)? for|notice period)\b",
+        text,
+    ):
+        missing.append("notice period or renewal term")
+    return missing
+
+
+def _payment_is_negated(text: str) -> bool:
+    return _is_negated(
+        text, r"(?:pay|payment|remit|reimburse|fee|installment)"
+    ) or _has(
+        r"\b(?:is|are|was|were)\s+not\s+(?:required|obligated|liable)\s+"
+        r"to\s+(?:pay|remit|reimburse|make\s+(?:a\s+)?payment)\b|"
+        r"\b(?:shall|must|will|may)\s+not\s+be\s+"
+        r"(?:required|obligated|liable)\s+to\s+(?:pay|remit|reimburse)\b|"
+        r"\b(?:has|have|had)\s+no\s+(?:legal\s+)?obligation\s+to\s+"
+        r"(?:pay|remit|reimburse|make\s+(?:a\s+)?payment)\b|"
+        r"\b(?:is|are|was|were)\s+under\s+no\s+obligation\s+to\s+"
+        r"(?:pay|remit|reimburse)\b",
+        text,
+    )
+
+
+def _missing_collateral(text: str) -> list[str]:
+    missing = []
+    if not _PARTY.search(text):
+        missing.append("granting or secured party")
+    if not _has(
+        r"\b(?:equipment|inventory|accounts receivable|accounts|property|"
+        r"vehicle|vehicles|shares|assets|goods|deposit|collateral)\b",
+        text,
+    ):
+        missing.append("collateral asset")
+    if not _has(
+        r"\b(?:secure|securing|secured|security for|obligations|loan|debt)\b",
+        text,
+    ):
+        missing.append("secured obligation")
+    return missing
+
+
+def _finding_for(category: str, text: str) -> tuple[str, str, list[str]] | None:
+    if category == "payment_obligation":
+        if _payment_is_negated(text):
+            return None
+        explicit = _has(
+            r"\b(?:shall|must|will|agrees? to|undertakes? to|is obligated to|"
+            r"is required to)\s+(?:promptly\s+)?"
+            r"(?:pay|remit|reimburse|transfer|settle)\b",
+            text,
+        ) or _has(
+            r"\b(?:payment|fee|invoice|installment)\b.{0,30}"
+            r"\b(?:is|are|becomes|shall become|will become)\s+(?:due|payable)\b",
+            text,
+        )
+        uncertain = _has(
+            r"\b(?:may|might|could)\s+(?:be\s+)?"
+            r"(?:required|expected|obligated)\s+to\s+"
+            r"(?:pay|remit|reimburse)\b|"
+            r"\b(?:may|might|could)\s+(?:pay|remit|reimburse)\b|"
+            r"\b(?:payment|fee|invoice|installment)\b.{0,30}"
+            r"\b(?:may|might|could)\s+be\s+(?:due|payable|required)\b|"
+            r"\b(?:payment|fee)\b.{0,30}\b(?:may|might|could)\s+apply\b",
+            text,
+        )
+        related = explicit or uncertain
+        if not explicit and _has(r"\b(?:late|overdue|default)\s+payment\b", text):
+            related = False
+        if not related:
+            return None
+        status = "explicit" if explicit else "uncertain"
+        missing = _missing_payment(text)
+        explanation = (
+            "The matched text explicitly states a payment obligation."
+            if explicit
+            else "The matched text suggests a possible payment obligation but does not state it clearly."
+        )
+    elif category == "deadline":
+        if _is_negated(text, r"(?:deadline|due date|time limit)"):
+            return None
+        has_action = _has(
+            r"\b(?:notify|deliver|submit|pay|remit|file|return|complete|perform|"
+            r"give|send|renew|terminate|exercise|respond|provide|vacate)\w*\b",
+            text,
+        )
+        has_timing = bool(_PERIOD.search(text) or _TIMING.search(text))
+        has_deadline_label = _has(
+            r"\b(?:deadline|due date|time limit)\b",
+            text,
+        )
+        related = (has_action and has_timing) or (
+            has_deadline_label and (has_action or has_timing)
+        )
+        if not related:
+            return None
+        explicit = has_action and has_timing or has_deadline_label and has_timing
+        status = "explicit" if explicit else "uncertain"
+        missing = _missing_deadline(text)
+        explanation = (
+            "The matched text states an action and a deadline or timing condition."
+            if explicit
+            else "The matched text contains timing-related wording but does not clearly state both an action and its deadline."
+        )
+    elif category == "penalty":
+        if _is_negated(text, r"(?:penalt(?:y|ies)|late fee|late charge|default interest|liquidated damages)"):
+            return None
+        trigger = _has(r"\b(?:late|overdue|default|breach|failure to)\b", text)
+        penalty_term = _has(
+            r"\b(?:penalt(?:y|ies)|liquidated damages|late fee|late charge|"
+            r"default interest|default charge)\b",
+            text,
+        )
+        related = penalty_term or (
+            trigger and _has(r"\b(?:fee|charge|interest|damages)\b", text)
+        )
+        if not related:
+            return None
+        explicit = trigger and related
+        status = "explicit" if explicit else "uncertain"
+        missing = _missing_penalty(text)
+        explanation = (
+            "The matched text links a fee, charge, interest, or damages to lateness, default, or breach."
+            if explicit
+            else "The matched text mentions a possible penalty but does not clearly link it to lateness, default, or breach."
+        )
+    elif category == "termination_renewal":
+        term = _has(r"\b(?:terminat\w*|renew\w*|expir\w*)\b", text)
+        if not term:
+            return None
+        explicit = _has(
+            r"\b(?:(?:either|each|any)\s+party|"
+            r"(?:the\s+)?(?:borrower|lender|tenant|landlord|buyer|seller|"
+            r"customer|supplier|company|provider|client|employer|employee))\s+"
+            r"(?:may|can|shall|must|will|is entitled to|has the right to)\s+"
+            r"(?:not\s+)?(?:terminate|renew)\b|"
+            r"\b(?:may|can|shall|must|will)\s+be\s+"
+            r"(?:terminated|renewed)\s+by\s+"
+            r"(?:either|each|any)\s+party\b|"
+            r"\bautomatically renew\w*|renew\w*\s+automatically|"
+            r"\b(?:agreement|contract|lease)\s+"
+            r"(?:automatically\s+)?(?:terminates|will terminate|shall terminate)"
+            r"\s+(?:upon|if|when)\b",
+            text,
+        )
+        status = "explicit" if explicit else "uncertain"
+        missing = _missing_termination(text)
+        explanation = (
+            "The matched text explicitly states a termination or renewal mechanism."
+            if explicit
+            else "The matched text mentions termination or renewal but does not clearly state a right or mechanism."
+        )
+    else:
+        if _is_negated(text, r"(?:security interest|collateral|lien|pledge|secured by)"):
+            return None
+        if _has(r"\b(?:data|cyber|network|information|social)\s+security\b", text):
+            return None
+        collateral_term = _has(
+            r"\b(?:security interest|collateral|lien|pledge|secured by|security deposit)\b",
+            text,
+        )
+        if not collateral_term:
+            return None
+        explicit = _has(
+            r"\b(?:grant\w*\s+(?:a\s+)?(?:security interest|lien)|"
+            r"(?:security interest|lien|pledge)\s+in\b|"
+            r"(?:collateral|assets?)\s+(?:shall\s+be\s+)?(?:secure|securing)|"
+            r"secured by\s+(?:the\s+)?[\w-]+|"
+            r"security deposit\s+(?:to secure|for)\b)",
+            text,
+        )
+        status = "explicit" if explicit else "uncertain"
+        missing = _missing_collateral(text)
+        explanation = (
+            "The matched text explicitly identifies a security interest or collateral arrangement."
+            if explicit
+            else "The matched text mentions collateral or security terminology but does not clearly establish the security arrangement."
+        )
+
+    if missing:
+        explanation += " The matched text does not specify: " + ", ".join(missing) + "."
+    return status, explanation, missing
+
+
+_TOPICS = {
+    "payment_obligation": "payment obligation",
+    "deadline": "deadline",
+    "penalty": "penalty",
+    "termination_renewal": "termination or renewal",
+    "collateral_security": "collateral or security arrangement",
+}
+
+
+def _counter_questions(findings: list[dict[str, Any]]) -> list[str]:
+    questions = []
+    for finding in findings:
+        if finding["match_status"] == "uncertain":
+            questions.append(
+                f"What does the {_TOPICS[finding['category']]} wording refer to in the cited text?"
+            )
+    for finding in findings:
+        if finding["completeness"] == "incomplete":
+            details = ", ".join(finding["missing_information"])
+            questions.append(
+                f"What {details} applies to the {_TOPICS[finding['category']]} described in the cited text?"
+            )
+    found = {finding["category"] for finding in findings}
+    for category in CATEGORIES:
+        if category not in found:
+            questions.append(
+                f"Does the extracted text include a {_TOPICS[category]} provision that was not matched?"
+            )
+    for finding in findings:
+        if finding["match_status"] == "explicit" and finding["completeness"] == "complete":
+            questions.append(
+                f"How does the {_TOPICS[finding['category']]} provision apply to the parties?"
+            )
+
+    unique_questions = list(dict.fromkeys(questions))
+    while len(unique_questions) < 2:
+        unique_questions.append(
+            "Is there additional relevant wording elsewhere in the extracted text?"
+        )
+    return unique_questions[:2]
+
+
+def analyze_extraction(extraction: dict[str, Any]) -> dict[str, Any]:
+    """Return transparent, rule-based clause findings for an extraction result."""
+    if not isinstance(extraction, dict):
+        raise ValueError("Extraction must be a PDF or DOCX extraction dictionary.")
+
+    units = _source_units(extraction)
+    findings = []
+    for text, locator in units:
+        for source_text in _split_text(text):
+            for category in CATEGORIES:
+                result = _finding_for(category, source_text)
+                if result is None:
+                    continue
+                match_status, explanation, missing = result
+                findings.append(
+                    {
+                        "category": category,
+                        "source_text": source_text,
+                        "source": locator.copy(),
+                        "explanation": explanation,
+                        "match_status": match_status,
+                        "completeness": "incomplete" if missing else "complete",
+                        "missing_information": missing,
+                    }
+                )
+
+    return {
+        "findings": findings,
+        "counter_questions": _counter_questions(findings),
+    }
