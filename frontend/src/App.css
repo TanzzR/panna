@@ -380,6 +380,96 @@ select {
   line-height: 1.6;
 }
 
+.upload-card button:disabled,
+.upload-card button:disabled:hover {
+  cursor: wait;
+  opacity: 0.7;
+  box-shadow: none;
+  transform: none;
+}
+
+.upload-card .extract-button {
+  margin-top: 16px;
+}
+
+.extraction-status {
+  position: relative;
+  z-index: 1;
+  margin-top: 12px;
+  color: var(--panna-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.extraction-results {
+  width: min(580px, 100%);
+  margin: 0 auto 24px;
+  padding: 28px 32px;
+  border: 1px solid rgba(24, 61, 51, 0.16);
+  border-radius: 16px;
+  background: var(--panna-paper);
+  box-shadow:
+    0 24px 60px rgba(24, 61, 51, 0.08),
+    0 3px 10px rgba(24, 61, 51, 0.04);
+  text-align: left;
+}
+
+.extraction-results h2 {
+  margin: 0 0 18px;
+  color: var(--panna-green);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 22px;
+  line-height: 1.3;
+}
+
+.extraction-pages,
+.extraction-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.extraction-page {
+  padding-top: 14px;
+  border-top: 1px solid var(--panna-line);
+}
+
+.extraction-page h3 {
+  margin: 0 0 8px;
+  color: var(--panna-green-2);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.extraction-text {
+  overflow-wrap: anywhere;
+  color: var(--panna-ink);
+  font-size: 14px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.extraction-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.extraction-table-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.extraction-table-scroll td {
+  padding: 8px;
+  border: 1px solid var(--panna-line);
+  color: var(--panna-ink);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
 .language-overlay {
   position: fixed;
   z-index: 5;
@@ -522,6 +612,10 @@ select {
     padding: 32px 24px 28px;
   }
 
+  .extraction-results {
+    padding: 24px;
+  }
+
   .upload-card h2 {
     font-size: 23px;
   }
@@ -567,6 +661,10 @@ select {
 
   .language-dialog {
     padding: 26px 20px;
+  }
+
+  .extraction-results {
+    padding: 20px;
   }
 
   .language-dialog h2 {
