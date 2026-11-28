@@ -425,6 +425,200 @@ select {
   line-height: 1.5;
 }
 
+.question-description {
+  margin: -6px 0 18px;
+  color: var(--panna-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.question-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.question-form label {
+  color: var(--panna-green);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.question-textarea {
+  width: 100%;
+  min-height: 92px;
+  padding: 12px 14px;
+  border: 1px solid rgba(24, 61, 51, 0.24);
+  border-radius: 8px;
+  background: #fffef9;
+  color: var(--panna-ink);
+  font-size: 14px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.question-textarea:focus-visible {
+  outline: 3px solid #d1b76f;
+  outline-offset: 3px;
+}
+
+.question-actions,
+.speech-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.question-button {
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 1px solid var(--panna-green);
+  border-radius: 7px;
+  background: var(--panna-green);
+  color: #fffef8;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 800;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.question-button:hover:not(:disabled) {
+  border-color: var(--panna-green-2);
+  background: var(--panna-green-2);
+}
+
+.question-button:focus-visible {
+  outline: 3px solid #d1b76f;
+  outline-offset: 3px;
+}
+
+.question-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.question-voice-button,
+.question-secondary-button {
+  background: var(--panna-paper);
+  color: var(--panna-green);
+}
+
+.question-voice-button:hover:not(:disabled),
+.question-secondary-button:hover:not(:disabled) {
+  background: #edf1e8;
+  color: var(--panna-green);
+}
+
+.voice-disclosure,
+.voice-status,
+.speech-message {
+  margin: 0;
+  color: var(--panna-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.voice-status-listening,
+.voice-status-processing {
+  color: var(--panna-green-2);
+  font-weight: 700;
+}
+
+.voice-status-error {
+  color: #8a342e;
+  font-weight: 700;
+}
+
+.question-answer {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--panna-line);
+}
+
+.question-answer h3 {
+  margin: 0 0 12px;
+  color: var(--panna-green-2);
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.answer-unspecified {
+  color: #765022;
+  font-weight: 700;
+}
+
+.analysis-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--panna-green);
+  cursor: pointer;
+  list-style: none;
+}
+
+.analysis-summary::-webkit-details-marker {
+  display: none;
+}
+
+.analysis-summary:focus-visible {
+  outline: 3px solid #d1b76f;
+  outline-offset: 4px;
+}
+
+.analysis-summary span {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 22px;
+  line-height: 1.3;
+}
+
+.analysis-summary::after {
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid var(--panna-green-2);
+  border-bottom: 2px solid var(--panna-green-2);
+  content: "";
+  flex: 0 0 auto;
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 160ms ease;
+}
+
+.analysis-results[open] .analysis-summary {
+  margin-bottom: 18px;
+}
+
+.analysis-results[open] .analysis-summary::after {
+  transform: rotate(225deg) translateY(-2px);
+}
+
+.answer-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.answer-card {
+  padding: 14px 0;
+  border-top: 1px solid var(--panna-line);
+}
+
+.answer-card:first-child {
+  border-top: 0;
+}
+
+.answer-explanation {
+  margin-top: 8px;
+}
+
+.speech-controls {
+  margin-top: 16px;
+}
+
+.speech-message {
+  align-self: center;
+}
+
 .extraction-results {
   width: min(580px, 100%);
   margin: 0 auto 24px;
@@ -764,6 +958,15 @@ select {
     justify-content: flex-start;
   }
 
+  .question-actions,
+  .speech-controls {
+    flex-direction: column;
+  }
+
+  .question-button {
+    width: 100%;
+  }
+
   .upload-card h2 {
     font-size: 23px;
   }
@@ -822,7 +1025,8 @@ select {
 
 @media (prefers-reduced-motion: reduce) {
   .upload-card,
-  .upload-card button {
+  .upload-card button,
+  .analysis-summary::after {
     transition: none;
   }
 

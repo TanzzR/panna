@@ -1,5 +1,17 @@
 # React + Vite
 
+## Production with Docker Compose
+
+From the repository root, build and start Panna with:
+
+```sh
+docker compose up --build
+```
+
+Open [http://localhost:8080](http://localhost:8080). The frontend's Nginx
+container serves the built app and proxies document and health requests to the
+backend service. Stop the services with `docker compose down`.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

@@ -67,6 +67,8 @@ class ClauseAnalysisTests(unittest.TestCase):
         for text in (
             "The Borrower is not required to pay the fee.",
             "The Borrower has no obligation to pay the fee.",
+            "The Tenant shall not pay rent without authorization.",
+            "The Tenant may remain without payment.",
         ):
             with self.subTest(text=text):
                 result = analyze_extraction(pdf(text))
@@ -74,6 +76,20 @@ class ClauseAnalysisTests(unittest.TestCase):
                     self.find_category(result, "payment_obligation"),
                     [],
                 )
+
+    def test_without_authorization_does_not_negate_payment_obligation(self):
+        text = (
+            "Without authorization, the Tenant shall pay damages calculated "
+            "at twice the rent for unauthorized occupation."
+        )
+        finding = self.find_category(
+            analyze_extraction(pdf(text)),
+            "payment_obligation",
+        )[0]
+        self.assertEqual(finding["source_text"], text)
+        self.assertEqual(finding["match_status"], "explicit")
+        penalty = self.find_category(analyze_extraction(pdf(text)), "penalty")[0]
+        self.assertEqual(penalty["completeness"], "complete")
 
     def test_payment_obligation_incomplete_does_not_invent_values(self):
         finding = self.find_category(
@@ -124,6 +140,118 @@ class ClauseAnalysisTests(unittest.TestCase):
         self.assertEqual(finding["completeness"], "incomplete")
         self.assertEqual(finding["missing_information"], ["event that starts the period"])
 
+    def test_recurring_payment_frequency_is_not_a_deadline(self):
+        clauses = (
+            "The Tenant shall pay monthly rent of INR 25,000.",
+            "The Tenant shall pay weekly maintenance of ₹3,500.",
+            "The Tenant shall pay rent of Rs. 40,000 annually.",
+        )
+        for text in clauses:
+            with self.subTest(text=text):
+                result = analyze_extraction(pdf(text))
+                self.assertEqual(
+                    len(self.find_category(result, "payment_obligation")),
+                    1,
+                )
+                self.assertEqual(self.find_category(result, "deadline"), [])
+
+        due_date = "The Tenant shall pay rent on or before the 5th day of each month."
+        result = analyze_extraction(pdf(due_date))
+        deadline = self.find_category(result, "deadline")[0]
+        self.assertEqual(deadline["source_text"], due_date)
+        self.assertEqual(deadline["match_status"], "explicit")
+
+    def test_indian_rupee_amount_formats_complete_payment_amount(self):
+        amounts = (
+            "INR 25,000",
+            "₹25,000",
+            "₹ 25,000",
+            "Rs. 25,000",
+            "Rs.\n25,000",
+            "Rs 25,000",
+            "25,000 rupees",
+            "रु. 25,000",
+            "रु.\n25,000",
+            "रुपये 25,000",
+            "1,25,000 INR",
+        )
+        for amount in amounts:
+            with self.subTest(amount=amount):
+                finding = self.find_category(
+                    analyze_extraction(
+                        pdf(f"The Tenant shall pay {amount} monthly.")
+                    ),
+                    "payment_obligation",
+                )[0]
+                self.assertEqual(finding["completeness"], "complete")
+                self.assertNotIn(
+                    "amount or calculation basis",
+                    finding["missing_information"],
+                )
+
+        incomplete = self.find_category(
+            analyze_extraction(pdf("The Tenant shall pay rent monthly.")),
+            "payment_obligation",
+        )[0]
+        self.assertIn(
+            "amount or calculation basis",
+            incomplete["missing_information"],
+        )
+
+    def test_rent_multiplier_is_penalty_basis_not_payment_amount(self):
+        text = (
+            "The Tenant shall pay damages equal to twice the monthly rent "
+            "for unauthorized occupation."
+        )
+        result = analyze_extraction(pdf(text))
+        payment = self.find_category(result, "payment_obligation")[0]
+        penalty = self.find_category(result, "penalty")[0]
+
+        self.assertIn(
+            "amount or calculation basis",
+            payment["missing_information"],
+        )
+        self.assertEqual(penalty["completeness"], "complete")
+        self.assertNotIn(
+            "penalty amount or calculation basis",
+            penalty["missing_information"],
+        )
+
+    def test_hindi_penalty_explanation_and_rupee_text_are_unicode(self):
+        for amount in ("\u20b9 25,000", "\u0930\u0941. 25,000"):
+            with self.subTest(amount=amount):
+                payment = self.find_category(
+                    analyze_extraction(
+                        pdf(f"The Tenant shall pay {amount} monthly.")
+                    ),
+                    "payment_obligation",
+                )[0]
+                self.assertEqual(payment["completeness"], "complete")
+
+        source_text = (
+            "Without authorization, the Tenant shall pay damages equal to "
+            "twice the monthly rent for unauthorized occupation."
+        )
+        penalty = self.find_category(
+            analyze_extraction(pdf(source_text), language="hi"),
+            "penalty",
+        )[0]
+        self.assertEqual(
+            penalty["explanation"],
+            "\u092e\u093f\u0932\u093e\u0928 \u0915\u093f\u092f\u093e "
+            "\u0917\u092f\u093e \u092a\u093e\u0920 "
+            "\u0905\u0928\u0927\u093f\u0915\u0943\u0924 "
+            "\u0915\u092c\u094d\u091c\u0947 \u092f\u093e "
+            "\u0905\u0935\u0927\u093f \u0938\u092e\u093e\u092a\u094d\u0924 "
+            "\u0939\u094b\u0928\u0947 \u0915\u0947 \u092c\u093e\u0926 "
+            "\u0915\u092c\u094d\u091c\u093e \u091c\u093e\u0930\u0940 "
+            "\u0930\u0916\u0928\u0947 \u0938\u0947 \u091c\u0941\u0921\u093c\u0947 "
+            "\u0926\u0902\u0921 \u0915\u0940 \u092a\u0939\u091a\u093e\u0928 "
+            "\u0915\u0930\u0924\u093e \u0939\u0948\u0964"
+        )
+        self.assertNotIn("\ufffd", penalty["explanation"])
+        self.assertEqual(penalty["source_text"], source_text)
+
     def test_penalty_positive_and_negative(self):
         result = analyze_extraction(
             pdf("Late payment incurs a 2% fee.")
@@ -157,6 +285,128 @@ class ClauseAnalysisTests(unittest.TestCase):
         monthly_interest = analyze_extraction(pdf("Interest accrues monthly."))
         self.assertEqual(self.find_category(monthly_interest, "penalty"), [])
         self.assertEqual(self.find_category(monthly_interest, "deadline"), [])
+
+    def test_unauthorized_occupation_damages_are_penalties_and_payment(self):
+        text = (
+            "Without authorization, the Tenant shall pay damages equal to "
+            "twice the monthly rent for unauthorized occupation."
+        )
+        result = analyze_extraction(pdf(text, page=4))
+        penalty = self.find_category(result, "penalty")[0]
+        payment = self.find_category(result, "payment_obligation")[0]
+        self.assertEqual(penalty["match_status"], "explicit")
+        self.assertEqual(penalty["completeness"], "complete")
+        self.assertEqual(penalty["missing_information"], [])
+        self.assertEqual(penalty["source_text"], text)
+        self.assertEqual(payment["source_text"], text)
+        self.assertEqual(penalty["source"], {"kind": "pdf", "page": 4})
+        self.assertEqual(payment["source"], {"kind": "pdf", "page": 4})
+        self.assertEqual(self.find_category(result, "deadline"), [])
+
+        hindi_penalty = self.find_category(
+            analyze_extraction(pdf(text, page=4), language="hi"),
+            "penalty",
+        )[0]
+        self.assertEqual(hindi_penalty["source_text"], text)
+        self.assertEqual(hindi_penalty["source"], {"kind": "pdf", "page": 4})
+        self.assertIn("अनधिकृत कब्जे", hindi_penalty["explanation"])
+
+        negative = analyze_extraction(
+            pdf("No damages apply to unauthorized occupation.")
+        )
+        self.assertEqual(self.find_category(negative, "penalty"), [])
+
+        ordinary_rent = analyze_extraction(
+            pdf("The Tenant shall pay twice the monthly rent for authorized occupation.")
+        )
+        self.assertEqual(self.find_category(ordinary_rent, "penalty"), [])
+
+        ordinary_holdover = analyze_extraction(
+            pdf("The Tenant shall pay the usual rent during holdover.")
+        )
+        self.assertEqual(self.find_category(ordinary_holdover, "penalty"), [])
+
+        for multiplier in (
+            "double the monthly rent",
+            "2x the monthly rent",
+            "two times the monthly rent",
+        ):
+            with self.subTest(multiplier=multiplier):
+                text = (
+                    "The Tenant shall pay damages equal to "
+                    f"{multiplier} for unauthorized occupation."
+                )
+                penalty = self.find_category(
+                    analyze_extraction(pdf(text)),
+                    "penalty",
+                )[0]
+                self.assertEqual(penalty["completeness"], "complete")
+
+        liquidated_damages = (
+            "Without authorization, the Tenant shall pay liquidated damages "
+            "equal to twice the monthly rent for unauthorized occupation."
+        )
+        liquidated_penalty = self.find_category(
+            analyze_extraction(pdf(liquidated_damages)),
+            "penalty",
+        )[0]
+        self.assertEqual(liquidated_penalty["match_status"], "explicit")
+        self.assertEqual(liquidated_penalty["completeness"], "complete")
+
+        holdover_text = (
+            "The Tenant shall pay damages equal to twice the rent for holdover."
+        )
+        holdover_penalty = self.find_category(
+            analyze_extraction(pdf(holdover_text)),
+            "penalty",
+        )[0]
+        self.assertEqual(holdover_penalty["match_status"], "explicit")
+        self.assertEqual(holdover_penalty["completeness"], "complete")
+
+    def test_uncertain_occupation_penalty_keeps_uncertain_explanation(self):
+        text = "A penalty may apply for unauthorized occupation."
+        with patch("clause_analysis._PENALTY_TRIGGER") as penalty_trigger:
+            penalty_trigger.search.return_value = None
+            finding = self.find_category(
+                analyze_extraction(pdf(text)),
+                "penalty",
+            )[0]
+
+        self.assertEqual(finding["match_status"], "uncertain")
+        self.assertEqual(
+            finding["missing_information"],
+            ["penalty amount or calculation basis", "triggering event"],
+        )
+        self.assertEqual(
+            finding["explanation"],
+            "The matched text mentions a possible penalty but does not clearly link it to lateness, default, or breach. "
+            "The matched text does not specify: penalty amount or calculation basis, triggering event.",
+        )
+
+    def test_overlapping_categories_and_distinct_locations_are_preserved(self):
+        text = (
+            "Without authorization, the Tenant shall pay damages equal to "
+            "twice the monthly rent for unauthorized occupation."
+        )
+        result = analyze_extraction(
+            {
+                "file_type": "pdf",
+                "pages": [
+                    {"page": 2, "text": text},
+                    {"page": 3, "text": text},
+                ],
+                "text": text,
+            }
+        )
+        payment = self.find_category(result, "payment_obligation")
+        penalties = self.find_category(result, "penalty")
+        self.assertEqual(len(payment), 2)
+        self.assertEqual(len(penalties), 2)
+        self.assertEqual([finding["source"]["page"] for finding in payment], [2, 3])
+        self.assertEqual([finding["source"]["page"] for finding in penalties], [2, 3])
+        self.assertTrue(
+            all(finding["source_text"] == text for finding in payment + penalties)
+        )
 
     def test_penalty_incomplete(self):
         finding = self.find_category(

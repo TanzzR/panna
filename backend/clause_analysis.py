@@ -23,9 +23,17 @@ _PARTY = re.compile(
     re.IGNORECASE,
 )
 _AMOUNT = re.compile(
-    r"(?:[$€£]\s?\d[\d,]*(?:\.\d+)?|\b\d+(?:\.\d+)?\s*%|"
+    r"(?:[$€£₹]\s?\d[\d,]*(?:\.\d+)?|"
+    r"\b(?:INR|Rs\.?|रुपये|रुपए|रुपया|रु\.?)\s?\d[\d,]*(?:\.\d+)?|"
+    r"\b\d[\d,]*(?:\.\d+)?\s*(?:INR|rupees?|रुपये|रुपए|रुपया)\b|"
+    r"\b\d+(?:\.\d+)?\s*%|"
     r"\b(?:fixed|specified|agreed)\s+(?:amount|fee|rate)\b|"
     r"\b(?:as set forth|as stated|specified) in the invoice\b)",
+    re.IGNORECASE,
+)
+_PENALTY_CALCULATION_BASIS = re.compile(
+    r"\b(?:(?:twice|double)\s+(?:the\s+)?|(?:two|2)\s*(?:times|x)\s+(?:the\s+)?)"
+    r"(?:(?:monthly|annual|daily)\s+)?rent\b",
     re.IGNORECASE,
 )
 _PERIOD = re.compile(
@@ -36,13 +44,19 @@ _PERIOD = re.compile(
     r"October|November|December)\s+\d{1,2}(?:,\s*\d{4})?))\b",
     re.IGNORECASE,
 )
-_TIMING = re.compile(
-    r"\b(?:within\s+\d+\s+(?:business\s+)?(?:days?|weeks?|months?|years?)|"
+_TIMING_TERMS = (
+    r"within\s+\d+\s+(?:business\s+)?(?:days?|weeks?|months?|years?)|"
     r"no later than|on or before|by\s+\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|"
     r"by\s+(?:January|February|March|April|May|June|July|August|"
     r"September|October|November|December)\s+\d{1,2}|"
-    r"upon receipt|on receipt|monthly|weekly|annually|each month|"
-    r"promptly|immediately|as soon as practicable)\b",
+    r"upon receipt|on receipt|promptly|immediately|as soon as practicable"
+)
+_TIMING = re.compile(
+    rf"\b(?:{_TIMING_TERMS})\b",
+    re.IGNORECASE,
+)
+_PAYMENT_TIMING = re.compile(
+    rf"\b(?:{_TIMING_TERMS}|monthly|weekly|annually|each month)\b",
     re.IGNORECASE,
 )
 _RELATIVE_START = re.compile(
@@ -51,6 +65,19 @@ _RELATIVE_START = re.compile(
     r"expiration of)\b",
     re.IGNORECASE,
 )
+_PENALTY_TRIGGER = re.compile(
+    r"\b(?:late|overdue|default|breach|failure to|"
+    r"unauthori[sz]\w*\s+(?:occupation|occupancy|possession)|"
+    r"holdover|hold(?:s|ing)?\s+over|overstay\w*)\b",
+    re.IGNORECASE,
+)
+_OCCUPATION_PENALTY_TRIGGER = re.compile(
+    r"\b(?:unauthori[sz]\w*\s+(?:occupation|occupancy|possession)|"
+    r"holdover|hold(?:s|ing)?\s+over|overstay\w*)\b",
+    re.IGNORECASE,
+)
+
+
 def _has(pattern: str, text: str) -> bool:
     return re.search(pattern, text, re.IGNORECASE) is not None
 
@@ -66,7 +93,12 @@ def _is_negated(text: str, terms: str) -> bool:
 def _split_text(text: str) -> list[str]:
     return [
         part.strip()
-        for part in re.split(r"(?<=[.!?;])\s+|\r?\n+", text)
+        for part in re.split(
+            r"(?<!Rs\.)(?<!रु\.)(?<=[.!?;])\s+|"
+            r"(?<!Rs\.)(?<!रु\.)(?:\r?\n+)",
+            text,
+            flags=re.IGNORECASE,
+        )
         if part.strip()
     ]
 
@@ -139,7 +171,7 @@ def _missing_payment(text: str) -> list[str]:
         missing.append("payer or obligated party")
     if not _AMOUNT.search(text):
         missing.append("amount or calculation basis")
-    if not _TIMING.search(text):
+    if not _PAYMENT_TIMING.search(text):
         missing.append("due date or timing condition")
     return missing
 
@@ -161,9 +193,9 @@ def _missing_deadline(text: str) -> list[str]:
 
 def _missing_penalty(text: str) -> list[str]:
     missing = []
-    if not _AMOUNT.search(text):
+    if not (_AMOUNT.search(text) or _PENALTY_CALCULATION_BASIS.search(text)):
         missing.append("penalty amount or calculation basis")
-    if not _has(r"\b(?:late|overdue|default|breach|failure to)\b", text):
+    if not _PENALTY_TRIGGER.search(text):
         missing.append("triggering event")
     return missing
 
@@ -188,9 +220,29 @@ def _missing_termination(text: str) -> list[str]:
 
 
 def _payment_is_negated(text: str) -> bool:
-    return _is_negated(
-        text, r"(?:pay|payment|remit|reimburse|fee|installment)"
-    ) or _has(
+    payment_terms = r"(?:pay|payment|remit|reimburse|fee|installment)"
+    explicitly_negated = (
+        _has(
+            r"\b(?:shall|must|will|may|does|do|is|are)\s+not\s+"
+            + payment_terms,
+            text,
+        )
+        or _has(r"\b(?:no|never|neither)\b.{0,35}\b" + payment_terms, text)
+        or _has(
+            r"\b"
+            + payment_terms
+            + r"\b.{0,25}\b(?:is|are|was|were)\s+not\b",
+            text,
+        )
+        or _has(
+            r"\bwithout\s+(?:(?:any|a|an|the)\s+)?"
+            r"(?:(?:legal\s+)?obligation\s+to\s+(?:pay|remit|reimburse)|"
+            r"pay(?:ing|ment)?|remit(?:ting|tance)?|"
+            r"reimburse(?:ment|ing)?|fee|installment)\b",
+            text,
+        )
+    )
+    return explicitly_negated or _has(
         r"\b(?:is|are|was|were)\s+not\s+(?:required|obligated|liable)\s+"
         r"to\s+(?:pay|remit|reimburse|make\s+(?:a\s+)?payment)\b|"
         r"\b(?:shall|must|will|may)\s+not\s+be\s+"
@@ -200,6 +252,45 @@ def _payment_is_negated(text: str) -> bool:
         r"\b(?:is|are|was|were)\s+under\s+no\s+obligation\s+to\s+"
         r"(?:pay|remit|reimburse)\b",
         text,
+    )
+
+
+def _penalty_is_negated(text: str) -> bool:
+    penalty_terms = (
+        r"(?:penalt(?:y|ies)|late fee|late charge|default interest|"
+        r"liquidated damages)"
+    )
+    financial_terms = r"(?:fee|charge|interest|damages)"
+    return (
+        _has(
+            r"\b(?:shall|must|will|may|does|do|is|are)\s+not\s+"
+            + penalty_terms,
+            text,
+        )
+        or _has(
+            r"\b(?:no|never|neither)\b.{0,35}\b" + penalty_terms,
+            text,
+        )
+        or _has(
+            r"\b" + penalty_terms + r"\b.{0,25}\b(?:is|are|was|were)\s+not\b",
+            text,
+        )
+        or _has(
+            r"\bwithout\s+(?:(?:any|a|an|the)\s+)?"
+            + penalty_terms
+            + r"\b",
+            text,
+        )
+        or _has(
+            r"\b(?:no|never|neither)\b.{0,35}\b" + financial_terms + r"\b|"
+            r"\b"
+            + financial_terms
+            + r"\b.{0,25}\b(?:is|are|was|were)\s+not\b|"
+            r"\bwithout\s+(?:(?:any|a|an|the)\s+)?"
+            + financial_terms
+            + r"\b",
+            text,
+        )
     )
 
 
@@ -284,9 +375,9 @@ def _finding_for(category: str, text: str) -> tuple[str, str, list[str]] | None:
             else "The matched text contains timing-related wording but does not clearly state both an action and its deadline."
         )
     elif category == "penalty":
-        if _is_negated(text, r"(?:penalt(?:y|ies)|late fee|late charge|default interest|liquidated damages)"):
+        if _penalty_is_negated(text):
             return None
-        trigger = _has(r"\b(?:late|overdue|default|breach|failure to)\b", text)
+        trigger = _PENALTY_TRIGGER.search(text) is not None
         penalty_term = _has(
             r"\b(?:penalt(?:y|ies)|liquidated damages|late fee|late charge|"
             r"default interest|default charge)\b",
@@ -301,7 +392,9 @@ def _finding_for(category: str, text: str) -> tuple[str, str, list[str]] | None:
         status = "explicit" if explicit else "uncertain"
         missing = _missing_penalty(text)
         explanation = (
-            "The matched text links a fee, charge, interest, or damages to lateness, default, or breach."
+            "The matched text identifies a penalty associated with unauthorized occupation or holdover."
+            if explicit and _OCCUPATION_PENALTY_TRIGGER.search(text)
+            else "The matched text links a fee, charge, interest, or damages to lateness, default, or breach."
             if explicit
             else "The matched text mentions a possible penalty but does not clearly link it to lateness, default, or breach."
         )
@@ -508,6 +601,15 @@ def analyze_extraction(
                         for item in missing
                     ]
                     explanation = _EXPLANATIONS_HI[category][match_status]
+                    if (
+                        category == "penalty"
+                        and match_status == "explicit"
+                        and _OCCUPATION_PENALTY_TRIGGER.search(source_text)
+                    ):
+                        explanation = (
+                            "मिलान किया गया पाठ अनधिकृत कब्जे या अवधि समाप्त होने के बाद "
+                            "कब्जा जारी रखने से जुड़े दंड की पहचान करता है।"
+                        )
                     if missing:
                         explanation += (
                             " मिलान किया गया पाठ इन बातों को निर्दिष्ट नहीं करता: "

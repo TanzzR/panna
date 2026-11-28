@@ -1,0 +1,41 @@
+# Environment files
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Credentials and private keys
+**/credentials
+**/credentials.*
+**/*credential*
+**/*secret*
+**/*private_key*
+**/*private-key*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.p8
+**/*.der
+**/id_rsa*
+**/id_ed25519*
+**/id_ecdsa*
+**/.netrc
+**/.npmrc
+**/.pypirc
+**/.aws/**
+**/.ssh/**
+
+# Node/Python dependencies, caches, and build output
+node_modules
+dist
+.vite
+.cache
+coverage
+build
+.venv
+venv
+__pycache__
+.pytest_cache
+*.py[cod]
+.git
